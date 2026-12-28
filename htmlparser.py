@@ -1,103 +1,84 @@
-from text import Text
+import html
+import re
 from element import Element
+from text import Text
 
 
 class HTMLParser:
-
-    HEAD_TAGS = [
-        "base", "basefont", "bgsound", "noscript",
-        "link", "meta", "title", "style", "script",
-    ]
+    HEAD_TAGS = ["base", "link", "meta", "title", "noscript"]
     SELF_CLOSING_TAGS = [
         "area", "base", "br", "col", "embed", "hr", "img", "input",
-        "link", "meta", "param", "source", "track", "wbr",
+        "link", "meta", "source", "track", "wbr",
     ]
+    # not part of the page: comments, scripts and styles
+    SKIP = r"(?is)<!--.*?-->|<(script|style)\b.*?</\1\s*>"
 
     def __init__(self, body):
-        self.body = body
+        self.body = re.sub(self.SKIP, "", body)
         self.unfinished = []
-    
-    def add_text(self, text):
-        if text.isspace():
-            return
+
+    def parse(self):
+        text = ""
+        for c in self.body:
+            if c == "<":
+                self.add_text(text)
+                text = ""
+            elif c == ">":
+                self.add_tag(text)
+                text = ""
+            else:
+                text += c
+        self.add_text(text)
         self.implicit_tags(None)
-        parent = self.unfinished[-1]
-        node = Text(text, parent)
-        parent.children.append(node)
-    
-    def add_tag(self, tag):
-        tag, attributes = self.get_attributes(tag)
+        while len(self.unfinished) > 1:
+            self.close()
+        return self.unfinished[0]
+
+    def add_text(self, text):
+        if text.strip():
+            self.implicit_tags(None)
+            parent = self.unfinished[-1]
+            parent.children.append(Text(html.unescape(text), parent))
+
+    def add_tag(self, text):
+        tag, attributes = self.get_attributes(text)
         if tag.startswith("!"):
             return
         self.implicit_tags(tag)
+        open_tags = [node.tag for node in self.unfinished]
         if tag.startswith("/"):
-            if len(self.unfinished) == 1:
-                return
-            node = self.unfinished.pop()
-            parent = self.unfinished[-1]
-            parent.children.append(node)
-        elif tag in self.SELF_CLOSING_TAGS:
-            parent = self.unfinished[-1]
-            node = Element(tag, attributes, parent)
-            parent.children.append(node)
-        else:
-            parent = self.unfinished[-1] if self.unfinished else None
-            node = Element(tag, attributes, parent)
-            self.unfinished.append(node)
-    
+            if tag[1:] in open_tags[1:]:
+                while self.unfinished[-1].tag != tag[1:]:
+                    self.close()
+                self.close()
+            return
+        if tag in ["p", "li"] and open_tags[-1] == tag:
+            self.close()
+        parent = self.unfinished[-1] if self.unfinished else None
+        self.unfinished.append(Element(tag, attributes, parent))
+        if parent and (tag in self.SELF_CLOSING_TAGS or text.endswith("/")):
+            self.close()
+
+    def close(self):
+        node = self.unfinished.pop()
+        self.unfinished[-1].children.append(node)
+
     def implicit_tags(self, tag):
         while True:
             open_tags = [node.tag for node in self.unfinished]
             if open_tags == [] and tag != "html":
                 self.add_tag("html")
             elif open_tags == ["html"] and tag not in ["head", "body", "/html"]:
-                if tag in self.HEAD_TAGS:
-                    self.add_tag("head")
-                else:
-                    self.add_tag("body")
-            elif open_tags == ["html", "head"] and (tag not in ["/head"] + self.HEAD_TAGS):
+                self.add_tag("head" if tag in self.HEAD_TAGS else "body")
+            elif open_tags == ["html", "head"] and tag not in ["/head"] + self.HEAD_TAGS:
                 self.add_tag("/head")
             else:
                 break
-    
-    def get_attributes(self, text):
-        parts = text.split()
-        tag = parts[0].casefold()
-        attributes = {}
-        for attrpair in parts[1:]:
-            if "=" in attrpair:
-                key, value = attrpair.split("=", 1)
-                attributes[key.casefold()] = value
-                if len(value) > 2 and value[0] in ["'", "\""]:
-                    value = value[1:-1]
-            else:
-                attributes[attrpair.casefold()] = ""
-        return tag, attributes
-    
-    def parse(self):
-        text = ""
-        in_tag = False
-        for c in self.body:
-            if c == "<":
-                in_tag = True
-                if text:
-                    self.add_text(text)
-                text = ""
-            elif c == ">":
-                in_tag = False
-                self.add_tag(text)
-                text = ""
-            else:
-                text += c
-        if not in_tag and text:
-            self.add_text(text)
-        return self.finish()
 
-    def finish(self):
-        if not self.unfinished:
-            self.implicit_tags(None)
-        while len(self.unfinished) > 1:
-            node = self.unfinished.pop()
-            parent = self.unfinished[-1]
-            parent.children.append(node)
-        return self.unfinished.pop()
+    def get_attributes(self, text):
+        parts = text.rstrip("/").split() or ["!"]
+        attributes = {}
+        for part in parts[1:]:
+            name, _, value = part.partition("=")
+            attributes[name.lower()] = html.unescape(value.strip("'\""))
+        return parts[0].lower(), attributes

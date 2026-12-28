@@ -1,92 +1,70 @@
-import tkinter
 import tkinter.font
-import constants
+from constants import WIDTH, HSTEP, VSTEP
 from text import Text
 
-class Layout:
 
+class Layout:
     FONTS = {}
+    SIZES = {"h1": 12, "h2": 8, "h3": 4, "big": 4, "small": -2}
+    BOLD = ["b", "strong", "h1", "h2", "h3"]
+    ITALIC = ["i", "em"]
+    OWN_LINE = ["p", "h1", "h2", "h3", "ul", "ol", "li", "div", "br"]
+    GAP_AFTER = ["p", "h1", "h2", "h3", "ul", "ol"]
+    HIDDEN = ["head", "svg"]
 
     def __init__(self, nodes):
         self.display_list = []
-        self.cursor_x = constants.HSTEP
-        self.cursor_y = constants.VSTEP
-        self.weight = "normal"
-        self.style = "roman"
         self.line = []
-        self.size = 12  # font size
-
+        self.cursor_x, self.cursor_y = HSTEP, VSTEP
         self.recurse(nodes)
         self.flush()
-    
-    def open_tag(self, tag):
-        if tag == "i":
-            self.style = "italic"
-        elif tag == "b":
-            self.weight = "bold"
-        elif tag == "small":
-            self.size -= 2
-        elif tag == "big":
-            self.size += 4
-        
-    def close_tag(self, tag):
-        if tag == "i":
-            self.style = "roman"
-        elif tag == "b":
-            self.weight = "normal"
-        elif tag == "small":
-            self.size += 2
-        elif tag == "big":
-            self.size -= 4
-        elif tag == "br":
-            self.flush()
-        elif tag == "p":
-            self.flush()
-            self.cursor_y += constants.VSTEP
-    
-    def recurse(self, tree):
-        if isinstance(tree, Text):
-            for word in tree.text.split():
-                self.word(word)
-        else:
-            self.open_tag(tree.tag)
-            for child in tree.children:
-                self.recurse(child)
-            self.close_tag(tree.tag)
-    
-    def word(self, word: Text):
-        font = self.get_font(self.size, self.weight, self.style)
-        w = font.measure(word)
-        if self.cursor_x + w > constants.WIDTH - constants.HSTEP:
-            self.flush()
-        self.line.append((self.cursor_x, word, font))
-        self.cursor_x += w + font.measure(' ')
-    
-    def flush(self):
-        if self.line == []:
-            return
-        metrics = [font.metrics() for x, word, font in self.line]
-        max_ascent = max([metric["ascent"] for metric in metrics])
-        max_descent = max([metric["descent"] for metric in metrics])
 
-        baseline = self.cursor_y + 1.25 * max_ascent
-        for x, word, font in self.line:
-            y = baseline - font.metrics("ascent")
-            self.display_list.append((x, y, word, font))
-        
-        self.cursor_y = baseline + 1.25 * max_descent
-        self.cursor_x = constants.HSTEP
+    def recurse(self, node, size=12, weight="normal", slant="roman", link=None):
+        if isinstance(node, Text):
+            for word in node.text.split():
+                self.word(word, self.get_font(size, weight, slant, bool(link)), link)
+            return
+        tag = node.tag
+        if tag in self.HIDDEN:
+            return
+        size += self.SIZES.get(tag, 0)
+        if tag in self.BOLD:
+            weight = "bold"
+        if tag in self.ITALIC:
+            slant = "italic"
+        if tag == "a":
+            link = node.attributes.get("href")
+        if tag in self.OWN_LINE:
+            self.flush()
+        if tag == "li":
+            self.word("•", self.get_font(size, weight, slant, False), None)
+        for child in node.children:
+            self.recurse(child, size, weight, slant, link)
+        if tag in self.OWN_LINE:
+            self.flush()
+        if tag in self.GAP_AFTER:
+            self.cursor_y += VSTEP
+
+    def word(self, word, font, link):
+        width = font.measure(word)
+        if self.cursor_x + width > WIDTH - HSTEP:
+            self.flush()
+        self.line.append((self.cursor_x, word, font, link))
+        self.cursor_x += width + font.measure(" ")
+
+    def flush(self):
+        if not self.line:
+            return
+        ascent = max(font.metrics("ascent") for _, _, font, _ in self.line)
+        descent = max(font.metrics("descent") for _, _, font, _ in self.line)
+        baseline = self.cursor_y + 1.25 * ascent
+        for x, word, font, link in self.line:
+            self.display_list.append((x, baseline - font.metrics("ascent"), word, font, link))
+        self.cursor_x, self.cursor_y = HSTEP, baseline + 1.25 * descent
         self.line = []
 
-
-    def get_font(self, size, weight, style):
-        key = (size, weight, style)
+    def get_font(self, size, weight, slant, underline):
+        key = (size, weight, slant, underline)
         if key not in self.FONTS:
-            font = tkinter.font.Font(
-                size=size, 
-                weight=weight,
-                slant=style
-            )
-            label = tkinter.Label(font=font)
-            self.FONTS[key] = (font, label)
-        return self.FONTS[key][0]
+            self.FONTS[key] = tkinter.font.Font(size=size, weight=weight, slant=slant, underline=underline)
+        return self.FONTS[key]

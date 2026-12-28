@@ -5,10 +5,13 @@ This project is a minimalist Python-based web browser using socket, ssl, and tki
 
 
 ## Features
-- URL Parsing: Parses URLs and handles both HTTP and HTTPS protocols.
-- Basic HTTP/HTTPS Request Handling: Uses sockets for making requests and reading responses from servers.
-- Simple HTML Rendering: A custom HTML parser that handles text, paragraphs, and basic tags like `<i>, <b>, <small>, <big>, and <br>`.
-- Scroll Support: Uses arrow keys or mwheel to scroll through the rendered page.
+- Address bar, back button, and links you can click
+- Requests over plain sockets, http and https, and it follows redirects
+- Fixes broken HTML: missing `<html>` and `<body>` tags, and tags that were never closed
+- Knows `<h1>` to `<h3>`, `<p>`, `<b>`, `<i>`, `<big>`, `<small>`, `<a>`, `<ul>`, `<ol>`, `<li>`, `<div>` and `<br>`
+- Scrolls with the arrow keys or the mouse wheel
+
+Try it in your own browser: https://anydrew.com/projects/goggle-chrome/
 
 ## Requirements
 - Python 3.x
